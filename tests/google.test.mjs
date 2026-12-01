@@ -72,3 +72,38 @@ test('Google stream exposes grounding queries, chunks, support citations, and re
   assert.equal(result.citations[0].citedText, 'Gemini grounded answer');
   assert.equal(result.sources[0].url, 'https://platform.openai.com/docs/guides/tools-web-search');
 });
+
+test('Google Vertex search calls the publisher model route of the base URL with the API key', async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    requests.push({ url, key: init.headers['x-goog-api-key'], tools: JSON.parse(init.body).tools });
+    return makeResponse([
+      { data: { candidates: [{ content: { parts: [{ text: 'Vertex grounded answer' }] } }] } },
+    ]);
+  });
+  const body = { contents: [{ role: 'user', parts: [{ text: 'Search on Vertex' }] }], tools: [{ google_search: {} }] };
+  const model = { id: 'gemini-test', provider: 'google-vertex', api: 'google-vertex', headers: {} };
+
+  // A custom base URL with a project and location, one without an API version, and the template of Pi's built-in models.
+  const result = await callApiStream(mockCtx('vertex-key'), { ...model, baseUrl: 'https://aiplatform.googleapis.com/v1/projects/7/locations/global/' }, body);
+  await callApiStream(mockCtx('vertex-key'), { ...model, baseUrl: 'https://proxy.example.test/vertex' }, body);
+  await callApiStream(mockCtx('vertex-key'), { ...model, baseUrl: 'https://{location}-aiplatform.googleapis.com' }, body);
+
+  assert.equal(result.text, 'Vertex grounded answer');
+  assert.equal(result.providerKind, 'google');
+  assert.deepEqual(requests.map((request) => request.url), [
+    'https://aiplatform.googleapis.com/v1/projects/7/locations/global/publishers/google/models/gemini-test:streamGenerateContent?alt=sse',
+    'https://proxy.example.test/vertex/v1/publishers/google/models/gemini-test:streamGenerateContent?alt=sse',
+    'https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-test:streamGenerateContent?alt=sse',
+  ]);
+  assert.deepEqual(requests.map((request) => request.key), ['vertex-key', 'vertex-key', 'vertex-key']);
+  assert.deepEqual(requests[0].tools, [{ google_search: {} }]);
+});
+
+test('Google Vertex search without an API key fails before any request', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('no request may be sent without an API key'));
+  const model = { id: 'gemini-test', provider: 'google-vertex', api: 'google-vertex', baseUrl: 'https://{location}-aiplatform.googleapis.com', headers: {} };
+  const body = { contents: [{ role: 'user', parts: [{ text: 'Search on Vertex' }] }], tools: [{ google_search: {} }] };
+  // Pi resolves application default credentials to this marker in place of a key.
+  await assert.rejects(callApiStream(mockCtx('gcp-vertex-credentials'), model, body), /needs a Vertex API key/);
+});

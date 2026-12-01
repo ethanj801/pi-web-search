@@ -11,6 +11,7 @@ Search the web using your currently selected model. Automatically picks the righ
 | Provider | API |
 |---|---|
 | Google Gemini | Grounding with Google Search |
+| Google Vertex AI | Grounding with Google Search (`google-vertex`, with a Vertex API key) |
 | xAI Grok | Responses API `web_search` |
 | OpenAI | Responses API web search |
 | Azure OpenAI | Responses API web search (`azure-openai-responses`) |

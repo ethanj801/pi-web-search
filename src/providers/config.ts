@@ -18,7 +18,37 @@ const ANTIGRAVITY_MODEL_MAP: Record<string, string> = {
     "gemini-3.5-flash": "gemini-3.5-flash-extra-low",
 };
 
+const VERTEX_DEFAULT_BASE_URL = "https://aiplatform.googleapis.com/v1";
+
+// Mirrors how Pi's google-vertex API reads a model's base URL: the `{location}` template of the
+// built-in models is not a usable address, and a custom base URL without an API version gets `v1`.
+function vertexBaseUrl(model: Model<Api>): string {
+    const base = (model.baseUrl || "").trim().replace(/\/+$/, "");
+    if (!base || base.includes("{location}")) return VERTEX_DEFAULT_BASE_URL;
+    return /(?:^|\/)v\d+(?:beta\d*)?(?:\/|$)/.test(base) ? base : `${base}/v1`;
+}
+
 const GOOGLE_PROVIDERS: Record<string, ProviderConfig> = {
+    "google-vertex": {
+        kind: "google",
+        searchTool: "google_search",
+        urlContextTool: "url_context",
+        buildRequest: (model, body, auth) => {
+            // Pi marks application default credentials with this value. They need Google's SDK to
+            // sign each request; this extension sends the request itself, with x-goog-api-key.
+            if (!auth?.ok || !auth.apiKey || auth.apiKey === "gcp-vertex-credentials") {
+                throw new Error("web_search on google-vertex needs a Vertex API key: set GOOGLE_CLOUD_API_KEY, or apiKey for the provider in models.json. Application default credentials are not supported.");
+            }
+            return {
+                url: `${vertexBaseUrl(model)}/publishers/google/models/${model.id}:streamGenerateContent?alt=sse`,
+                headers: {
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream",
+                },
+                body
+            };
+        }
+    },
     "google-generative-ai": {
         kind: "google",
         searchTool: "google_search",
